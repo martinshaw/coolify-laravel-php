@@ -1,0 +1,6 @@
+**/node_modules/**
+**/vendor/**
+**/public/build/**
+**/.vite/**
+**/storage/logs/**
+**/bootstrap/ssr/**

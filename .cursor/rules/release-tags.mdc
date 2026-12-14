@@ -1,0 +1,6 @@
+---
+description: Release tagging guidance for coolify-laravel-php
+alwaysApply: true
+---
+
+When tagging releases for this monorepo, prefer versions that track the Laravel PHP major/minor used by `example-app` (see `composer.lock` / `laravel/framework`). Document the target version in the root README.
