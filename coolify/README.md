@@ -1,0 +1,237 @@
+# Coolify + Laravel PHP
+
+Deploy packaging for [Laravel PHP](https://laravel.com/php) on [Coolify](https://coolify.io), aligned with Coolify’s [Laravel (PHP) guide](https://coolify.io/docs/applications/framework-examples/php/laravel).
+
+This directory is a **reusable template**. Copy it into any Laravel PHP GitHub repo and point Coolify at **that** repo. The demo that validates the template lives in [`../example-app`](../example-app) inside this monorepo.
+
+| You want to… | Do this |
+| --- | --- |
+| Host your own Laravel PHP site | [Use with a separate GitHub repo](#use-with-a-separate-github-repo) |
+| Validate packaging via `example-app` | [Deploy this monorepo](#deploy-this-monorepo-example-app) |
+
+## What you get
+
+| Piece | Role |
+| --- | --- |
+| [`Dockerfile`](Dockerfile) | Multi-stage build: Vite assets → Composer → runtime with nginx + php-fpm + supervisord + Node (SSR) |
+| [`docker-compose.yml`](docker-compose.yml) | **Recommended** all-in-one app container + Postgres + Redis |
+| [`docker-compose.split.yml`](docker-compose.split.yml) | Optional: web / queue / scheduler / reverb / ssr as separate services |
+| [`supervisor/`](supervisor/) | Process definitions for nginx, php-fpm, queue, scheduler, Reverb, Inertia SSR |
+| [`scripts/start.sh`](scripts/start.sh) | Migrations + caches + enable optional workers from env flags |
+| [`env.example`](env.example) | Coolify environment variable checklist |
+| [`nginx/`](nginx/) | nginx config serving `public/` on port `8000` |
+| [`php/`](php/) | php.ini / php-fpm pool overrides |
+
+### Processes (all-in-one)
+
+| Process | Command | Default |
+| --- | --- | --- |
+| Web | nginx + php-fpm (port `8000`) | always on |
+| Queue | `php artisan queue:work` | `ENABLE_QUEUE=true` |
+| Scheduler | `php artisan schedule:work` | `ENABLE_SCHEDULER=true` |
+| Reverb | `php artisan reverb:start` (port `8080`) | `ENABLE_REVERB=false` |
+| Inertia SSR | `php artisan inertia:start-ssr` | `INERTIA_SSR=false` (build with `BUILD_SSR=true`) |
+| Migrate | `php artisan migrate --force` on boot | `RUN_MIGRATIONS=true` |
+
+Health check: `GET /up`.
+
+---
+
+## Use with a separate GitHub repo
+
+### 1. Copy the template
+
+```sh
+cp -R coolify /path/to/your-laravel-php-repo/coolify
+cd /path/to/your-laravel-php-repo
+git add coolify && git commit -m "Add Coolify Laravel PHP deploy packaging" && git push
+```
+
+### 2. Prepare the application
+
+1. Trust Coolify/Docker proxies in `bootstrap/app.php` — [Listening and proxies behind Coolify](#listening-and-proxies-behind-coolify).
+2. Generate an app key and keep it for Coolify (do not commit `.env`):
+
+   ```sh
+   php artisan key:generate --show
+   ```
+
+### 3. Create the Coolify application from *your* repo
+
+1. Coolify → **New Resource → Resource from a Git repository** → **your** app repo.
+2. Build strategy: **Docker Compose**.
+3. **Base Directory**: `/`
+4. **Docker Compose Location**: `/coolify/docker-compose.yml`
+5. Set env from [`env.example`](env.example) — at least `APP_KEY` (and `APP_URL` if not using `SERVICE_URL_APP_8000`).
+6. **Domains**: service **`app`**, port **`8000`** (Reverb: second domain on **`8080`**).
+7. Deploy.
+
+## Listening and proxies behind Coolify
+
+### Bind address / port — already handled
+
+nginx listens on `0.0.0.0:8000` inside the container so Coolify’s reverse proxy can reach it. You do not need to publish host ports.
+
+### Trusted proxies — you add this in PHP
+
+Coolify terminates HTTPS and forwards HTTP with `X-Forwarded-*` headers. Laravel ignores those unless you trust the proxy networks — otherwise URLs may stay on `http://` and client IPs will be wrong.
+
+**What to do:** in `bootstrap/app.php`, inside `withMiddleware`:
+
+```php
+$middleware->trustProxies(
+    at: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
+);
+```
+
+`example-app` already includes this. Copy the same into a standalone Laravel PHP site before deploying behind Coolify.
+
+---
+
+## Deploy this monorepo (`example-app`)
+
+1. Set `APP_PATH: example-app` in `coolify/docker-compose.yml` (and `docker-compose.split.yml` / Dockerfile build args if used).
+2. Coolify → Git resource → **this** `coolify-laravel-php` repository.
+3. Build strategy: **Docker Compose**.
+4. **Base Directory**: `/`
+5. **Docker Compose Location**: `/coolify/docker-compose.yml`
+6. Set `APP_KEY`, domain → service **`app`** port **`8000`**.
+7. Deploy — [verification checklist](#verification-checklist-example-app).
+
+---
+
+## Deploy with Docker Compose (details)
+
+Mirrors Coolify’s “all-in-one container” Laravel PHP approach, with Compose supplying database and Redis.
+
+Coolify generates `SERVICE_USER_POSTGRES` / `SERVICE_PASSWORD_POSTGRES` from the Compose file. The app’s `DB_*` variables point at the bundled `postgres` service by default.
+
+### Optional: Reverb
+
+```ini
+ENABLE_REVERB=true
+BROADCAST_CONNECTION=reverb
+REVERB_APP_ID=...
+REVERB_APP_KEY=...
+REVERB_APP_SECRET=...
+REVERB_HOST=<reverb public hostname>
+REVERB_PORT=443
+REVERB_SCHEME=https
+```
+
+Set matching **build args** so Echo is compiled correctly (Vite inlines `VITE_*` at build time):
+
+```ini
+VITE_REVERB_APP_KEY=<same as REVERB_APP_KEY>
+VITE_REVERB_HOST=<same as REVERB_HOST>
+VITE_REVERB_PORT=443
+VITE_REVERB_SCHEME=https
+BUILD_SSR=false
+```
+
+Redeploy after changing `VITE_*` so the frontend rebuilds.
+
+### Optional: Inertia SSR
+
+```ini
+BUILD_SSR=true
+INERTIA_SSR=true
+INERTIA_SSR_URL=http://127.0.0.1:13714
+```
+
+`BUILD_SSR` must be `true` at image build time so the SSR bundle is produced. At runtime, supervisord starts `php artisan inertia:start-ssr` when `INERTIA_SSR=true`.
+
+### Cache / queue / database knobs
+
+| Concern | Default in Compose | How to change |
+| --- | --- | --- |
+| Database | Bundled Postgres 17 via `DB_*` | Point `DB_*` at a Coolify Postgres/MySQL resource |
+| Cache | `CACHE_STORE=redis` → bundled Redis | Set `CACHE_STORE=database` |
+| Queue | `QUEUE_CONNECTION=redis` | Set `QUEUE_CONNECTION=database` or external Redis |
+| Session | `SESSION_DRIVER=database` | Or `redis` when sharing Redis |
+
+## Deploy with Dockerfile only
+
+Use this when Postgres and Redis are **separate Coolify resources**.
+
+1. New Git resource → **your** app repo → Build strategy **Dockerfile**.
+2. **Base Directory**: `/`
+3. **Dockerfile Location**: `/coolify/Dockerfile`
+4. **Ports Exposes**: `8000` (add `8080` when Reverb is enabled)
+5. Build args as needed: `BUILD_SSR`, `VITE_REVERB_*` (and `APP_PATH=example-app` only for this monorepo)
+6. Environment (minimum):
+
+```bash
+APP_ENV=production
+APP_DEBUG=false
+APP_KEY=
+APP_URL=https://your-domain
+
+DB_CONNECTION=pgsql
+DB_HOST=
+DB_PORT=5432
+DB_DATABASE=laravel
+DB_USERNAME=
+DB_PASSWORD=
+
+REDIS_HOST=
+REDIS_PORT=6379
+
+CACHE_STORE=redis
+QUEUE_CONNECTION=redis
+SESSION_DRIVER=database
+
+RUN_MIGRATIONS=true
+ENABLE_QUEUE=true
+ENABLE_SCHEDULER=true
+ENABLE_REVERB=false
+INERTIA_SSR=false
+```
+
+## Split process Compose
+
+[`docker-compose.split.yml`](docker-compose.split.yml) runs web, queue, scheduler, reverb, and SSR as separate services from the same image. Point Coolify’s Compose location at `/coolify/docker-compose.split.yml`, domain → service **`web`** port `8000`, and Reverb domain → service **`reverb`** port `8080`.
+
+When SSR is a separate service, set:
+
+```ini
+INERTIA_SSR=true
+INERTIA_SSR_URL=http://ssr:13714
+BUILD_SSR=true
+```
+
+## Local image smoke test
+
+Standalone app repo (after copying `coolify/`):
+
+```sh
+docker build -f coolify/Dockerfile --build-arg BUILD_SSR=false -t my-laravel-php:local .
+docker compose -f coolify/docker-compose.yml up --build
+```
+
+This monorepo:
+
+```sh
+docker build -f coolify/Dockerfile --build-arg APP_PATH=example-app --build-arg BUILD_SSR=false -t coolify-laravel-php:local .
+# set APP_PATH: example-app in compose, then:
+docker compose -f coolify/docker-compose.yml up --build
+```
+
+Generate an `APP_KEY` before the app container will boot cleanly:
+
+```sh
+php artisan key:generate --show
+```
+
+## Verification checklist (`example-app`)
+
+| Check | Expect |
+| --- | --- |
+| `GET /up` | 200 |
+| `/demos/queue` | Job completes while queue worker runs |
+| `/demos/reverb` | Live ping when Reverb + `BROADCAST_CONNECTION=reverb` |
+| `/demos/ssr` | SSR marker in View Source when SSR enabled |
+| `/posts` | CRUD + queued `ProcessPost` |
+| Logs | `posts:stats` hourly via `schedule:work` |
+
+For your own site, replace demo URLs with your health check, queue, and realtime smoke tests.
