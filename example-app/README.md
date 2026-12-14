@@ -4,7 +4,7 @@ Laravel PHP demo app inside the `coolify-laravel-php` monorepo. Public Posts/Sta
 
 Docs used while building: https://laravel.com/php and the Laravel installation / framework docs.
 
-This application was scaffolded with the Laravel installer (`laravel new example-app --php …`), then implemented from scratch using Laravel PHP conventions (controllers, form requests, Eloquent, jobs, events, Pest tests). Views/UX mirror the sibling Coolify Laravel for Go demo, but the backend is classic Laravel PHP.
+This application was scaffolded with the Laravel installer (`laravel new example-app --php …`), then implemented from scratch using Laravel PHP conventions (controllers, form requests, Eloquent, jobs, events, Pest tests). Views/UX mirror the sibling Coolify Laravel Go demo, but the backend is classic Laravel PHP.
 
 ## Quick start (local)
 

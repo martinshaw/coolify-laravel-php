@@ -4,6 +4,6 @@ The example project will not be a refactoring of existing example-app code. Inst
 
 Then the Coolify configuration of the new monorepo should be re-written for the requirements of a typical Laravel PHP application. Ensure that all readme files etc. are updated with original instructions. Ensure the gitignore is re-created appropriately for the new projects. Use the synced GitHub repo with branches and PRs as source control.
 
-Use https://laravel.com/php for documentation and reference for a Laravel for PHP application.
+Use https://laravel.com/php for documentation and reference for a Laravel PHP application.
 
 Then branch, add all, commit, push, PR, merge.
